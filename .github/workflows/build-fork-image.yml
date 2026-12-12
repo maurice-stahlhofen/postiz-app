@@ -11,9 +11,19 @@ on:
         required: true
         default: "feat/instagram-reel-audio-preview"
 
+# Each architecture builds natively on its own runner (arm64 for the Mac mini,
+# amd64 as before) and is pushed as <tag>-<arch>; the last job joins both into
+# one multi-arch tag <tag>.
 jobs:
   build-image:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -37,11 +47,37 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           OWNER: ${{ github.repository_owner }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/postiz-app:${TAG}"
-          docker buildx build --platform linux/amd64 \
+          IMAGE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/postiz-app:${TAG}-${ARCH}"
+          docker buildx build --platform "linux/${ARCH}" \
             -f Dockerfile.dev \
             -t "$IMAGE" \
             --build-arg NEXT_PUBLIC_VERSION="${TAG}" \
             --provenance=false --sbom=false \
             --output "type=registry,name=${IMAGE}" .
+
+  merge:
+    needs: build-image
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join both architectures under one tag
+        env:
+          TAG: ${{ inputs.tag }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          BASE="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/postiz-app:${TAG}"
+          docker buildx imagetools create -t "$BASE" "${BASE}-amd64" "${BASE}-arm64"
+          docker buildx imagetools inspect "$BASE"
