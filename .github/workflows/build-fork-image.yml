@@ -9,7 +9,7 @@ on:
       ref:
         description: "Branch or tag to build"
         required: true
-        default: "feat/instagram-reel-audio-preview"
+        default: "main"
 
 # Each architecture builds natively on its own runner (arm64 for the Mac mini,
 # amd64 as before) and is pushed as <tag>-<arch>; the last job joins both into
