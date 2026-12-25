@@ -3,19 +3,27 @@ import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { textSlicer } from '@gitroom/helpers/utils/count.length';
-import { FC, useCallback, useEffect, useRef, useState } from 'react';
+import { FC, useCallback, useRef, useState } from 'react';
 import { useWatch } from 'react-hook-form';
 import { VideoOrImage } from '@gitroom/react/helpers/video.or.image';
 import { SliderComponent } from '@gitroom/frontend/components/third-parties/slider.component';
 import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.values';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import clsx from 'clsx';
+import {
+  AUDIO_MIX_PRESETS,
+  AudioMix,
+  saveAudioMix,
+  useSongMix,
+  useSongPreview,
+} from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.mix';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 interface PreviewAudio {
+  id?: string;
   title?: string;
   artist?: string;
   image?: string;
-  previewUrl?: string;
   audio_volume?: number;
   video_volume?: number;
 }
@@ -53,54 +61,40 @@ const ReelFeedPreview: FC<{
   avatar: string;
   name: string;
   caption: string;
-}> = ({ src, audio, avatar, name, caption }) => {
+  onMix: (mix: AudioMix) => void;
+}> = ({ src, audio, avatar, name, caption, onMix }) => {
   const t = useT();
   const video = useRef<HTMLVideoElement>(null);
-  const music = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
-  const hasSong = !!audio?.previewUrl;
-
-  const stop = useCallback(() => {
-    video.current?.pause();
-    music.current?.pause();
-    setPlaying(false);
-  }, []);
-
-  useEffect(() => {
-    if (video.current) {
-      video.current.volume = hasSong ? (audio?.video_volume ?? 100) / 100 : 1;
-    }
-    if (music.current) {
-      music.current.volume = (audio?.audio_volume ?? 100) / 100;
-    }
-  }, [hasSong, audio?.audio_volume, audio?.video_volume]);
-
-  useEffect(() => stop, [src, audio?.previewUrl]);
+  const hasSong = !!audio?.id;
+  const mix = {
+    audio_volume: audio?.audio_volume ?? 100,
+    video_volume: hasSong ? audio?.video_volume ?? 100 : 100,
+  };
+  const { data: song, error } = useSongPreview(audio?.id);
+  const { ready, failed, unlock } = useSongMix(
+    video,
+    src,
+    hasSong ? song : undefined,
+    mix
+  );
 
   const toggle = useCallback(async () => {
     if (!video.current) {
       return;
     }
-    if (playing) {
-      stop();
+    if (!video.current.paused) {
+      video.current.pause();
       return;
     }
-    video.current.currentTime = 0;
-    if (music.current) {
-      music.current.currentTime = 0;
+    unlock();
+    try {
+      await video.current.play();
+    } catch (err) {
+      setPlaying(false);
     }
-    // A song link that expired or is blocked must not keep the video silent
-    const [videoResult] = await Promise.allSettled([
-      video.current.play(),
-      ...(music.current ? [music.current.play()] : []),
-    ]);
-    if (videoResult.status === 'rejected') {
-      stop();
-      return;
-    }
-    setPlaying(true);
-  }, [playing, stop]);
+  }, [unlock]);
 
   return (
     <div className="flex flex-col gap-[6px] w-full items-center">
@@ -113,8 +107,10 @@ const ReelFeedPreview: FC<{
           src={src}
           className="absolute inset-0 w-full h-full object-cover"
           playsInline={true}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
           onEnded={() => {
-            stop();
+            setPlaying(false);
             setProgress(0);
           }}
           onTimeUpdate={(e) =>
@@ -125,9 +121,6 @@ const ReelFeedPreview: FC<{
             )
           }
         />
-        {hasSong && (
-          <audio ref={music} src={audio?.previewUrl} onEnded={stop} />
-        )}
         <div className="absolute inset-x-0 top-0 h-[90px] bg-gradient-to-b from-black/40 to-transparent pointer-events-none" />
         <div className="absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-black/70 to-transparent pointer-events-none" />
 
@@ -160,7 +153,7 @@ const ReelFeedPreview: FC<{
           <ReelAction d="M22 3L2 10l8 3 3 8 9-18z" />
           <ReelIcon d="M4 9h16M4 15h16" />
           <img
-            src={audio?.previewUrl && audio.image ? audio.image : avatar}
+            src={audio?.image ? audio.image : avatar}
             alt="audio"
             className="w-[28px] h-[28px] rounded-[6px] border-2 border-white object-cover"
           />
@@ -206,21 +199,74 @@ const ReelFeedPreview: FC<{
           />
         </div>
 
-        <div className="absolute inset-x-[14px] bottom-[12px] h-[56px] rounded-full bg-black/45 backdrop-blur flex items-center justify-around pointer-events-none">
-          <ReelIcon d="M3 11l9-8 9 8v10h-6v-6H9v6H3z" />
-          <div className="h-[44px] w-[64px] rounded-full bg-white/25 flex items-center justify-center">
-            <ReelIcon
-              d="M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM10 9l5 3-5 3z"
-              fill="white"
-            />
+        {hasSong ? (
+          <div
+            className="absolute inset-x-[10px] bottom-[8px] h-[68px] rounded-[16px] bg-black/60 backdrop-blur px-[12px] flex flex-col justify-center gap-[8px] cursor-default"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(
+              [
+                ['audio_volume', t('instagram_mix_music', 'Music')],
+                ['video_volume', t('instagram_mix_video', 'Video')],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-[8px] text-[12px]">
+                <span className="w-[40px]">{label}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  className="flex-1 min-w-0 h-[20px]"
+                  value={mix[key]}
+                  onChange={(e) => onMix({ ...mix, [key]: +e.target.value })}
+                />
+                <span className="w-[24px] text-end">{mix[key]}</span>
+              </label>
+            ))}
           </div>
-          <ReelIcon d="M22 3L2 10l8 3 3 8 9-18z" />
-          <ReelIcon d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM21 21l-5-5" />
-          <ReelIcon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z" />
-        </div>
+        ) : (
+          <div className="absolute inset-x-[14px] bottom-[12px] h-[56px] rounded-full bg-black/45 backdrop-blur flex items-center justify-around pointer-events-none">
+            <ReelIcon d="M3 11l9-8 9 8v10h-6v-6H9v6H3z" />
+            <div className="h-[44px] w-[64px] rounded-full bg-white/25 flex items-center justify-center">
+              <ReelIcon
+                d="M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM10 9l5 3-5 3z"
+                fill="white"
+              />
+            </div>
+            <ReelIcon d="M22 3L2 10l8 3 3 8 9-18z" />
+            <ReelIcon d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM21 21l-5-5" />
+            <ReelIcon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z" />
+          </div>
+        )}
       </div>
+      {hasSong && (
+        <div className="flex flex-wrap justify-center gap-[6px]">
+          {AUDIO_MIX_PRESETS.map((preset) => (
+            <div
+              key={preset.key}
+              className={clsx(
+                'h-[32px] px-[12px] inline-flex items-center cursor-pointer border rounded-[8px] text-[12px]',
+                mix.audio_volume === preset.mix.audio_volume &&
+                  mix.video_volume === preset.mix.video_volume
+                  ? 'border-textColor'
+                  : 'border-newTableBorder opacity-70 hover:opacity-100'
+              )}
+              onClick={() => onMix(preset.mix)}
+            >
+              {t(`instagram_audio_preset_${preset.key}`, preset.label)}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="text-[11px] opacity-70 text-center">
-        {hasSong
+        {hasSong && (error || failed)
+          ? t(
+              'instagram_song_preview_failed',
+              'The song could not be loaded for the preview, it is still added to the Reel'
+            )
+          : hasSong && !ready
+          ? t('instagram_song_loading', 'Loading song...')
+          : hasSong
           ? t(
               'instagram_preview_audio_approximate',
               'Approximate mix, Instagram creates the final audio'
@@ -240,11 +286,18 @@ export const InstagramPreview: FC<{
   const { value: topValue, integration } = useIntegration();
   const current = useLaunchStore((state) => state.current);
   const mediaDir = useMediaDirectory();
-  const { control } = useSettings();
+  const { control, setValue } = useSettings();
   const audio = useWatch({ control, name: 'audio' }) as
     | PreviewAudio
     | undefined;
   const postType = useWatch({ control, name: 'post_type' });
+  const changeMix = useCallback(
+    (mix: AudioMix) => {
+      saveAudioMix(integration?.id, mix);
+      setValue('audio', { ...audio, ...mix }, { shouldDirty: true });
+    },
+    [audio, integration?.id, setValue]
+  );
 
   const renderContent = topValue.map((p) => {
     const newContent = stripHtmlValidation(
@@ -301,6 +354,7 @@ export const InstagramPreview: FC<{
         avatar={integration?.picture || '/no-picture.jpg'}
         name={integration?.name || ''}
         caption={renderContent[0].plain}
+        onMix={changeMix}
       />
     );
   }

@@ -1,6 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import useSWR from 'swr';
+import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
+import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
 
 export interface AudioMix {
   audio_volume: number;
@@ -64,89 +67,158 @@ export const saveAudioMix = (integrationId: string | undefined, mix: AudioMix) =
   }
 };
 
-// Plays the post's video and the song together with the chosen volumes.
-// Volumes follow the sliders live while playing. If the song cannot be
-// loaded (expired link, blocked by the CDN) the video still plays and
-// songFailed tells the UI to say so.
-export const useAudioMixPlayer = (
-  videoSrc: string | undefined,
-  songSrc: string | undefined,
-  mix: Partial<AudioMix> | undefined
+// The song comes through our own backend, the browser can't load it from Meta
+export const useSongPreview = (songId?: string) => {
+  const { integration } = useIntegration();
+  const customFunc = useCustomProviderFunction();
+  const load = useCallback(async (): Promise<ArrayBuffer> => {
+    const song = await customFunc.get('audioPreview', { id: songId });
+    if (!song?.content) {
+      throw new Error(song?.error || 'failed');
+    }
+    return Uint8Array.from(atob(song.content), (c) => c.charCodeAt(0)).buffer;
+  }, [songId, customFunc.get]);
+  return useSWR(
+    songId && integration?.id
+      ? `instagram-song-${integration.id}-${songId}`
+      : null,
+    load,
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      revalidateIfStale: false,
+      shouldRetryOnError: false,
+    }
+  );
+};
+
+const isSameOrigin = (src: string) => {
+  try {
+    return new URL(src, window.location.href).origin === window.location.origin;
+  } catch (err) {
+    return false;
+  }
+};
+
+// Plays the song along with the video. The volumes go through Web Audio
+// because iPhones ignore the volume property of video and audio elements.
+export const useSongMix = (
+  video: RefObject<HTMLVideoElement | null>,
+  src: string,
+  song: ArrayBuffer | undefined,
+  mix: AudioMix
 ) => {
-  const video = useRef<HTMLVideoElement | undefined>(undefined);
-  const song = useRef<HTMLAudioElement | undefined>(undefined);
-  const [playing, setPlaying] = useState(false);
-  const [songFailed, setSongFailed] = useState(false);
+  const context = useRef<AudioContext | undefined>(undefined);
+  const songGain = useRef<GainNode | undefined>(undefined);
+  const videoGain = useRef<GainNode | undefined>(undefined);
+  const source = useRef<AudioBufferSourceNode | undefined>(undefined);
+  const [buffer, setBuffer] = useState<AudioBuffer | undefined>();
+  const [failed, setFailed] = useState(false);
 
-  const audioVolume = (mix?.audio_volume ?? 100) / 100;
-  const videoVolume = (mix?.video_volume ?? 100) / 100;
-
-  const stop = useCallback(() => {
-    video.current?.pause();
-    song.current?.pause();
-    video.current = undefined;
-    song.current = undefined;
-    setPlaying(false);
+  const getContext = useCallback(() => {
+    if (!context.current) {
+      context.current = new AudioContext();
+      songGain.current = context.current.createGain();
+      songGain.current.connect(context.current.destination);
+    }
+    return context.current;
   }, []);
 
-  useEffect(() => stop, [videoSrc, songSrc]);
+  const stopSong = useCallback(() => {
+    source.current?.stop();
+    source.current?.disconnect();
+    source.current = undefined;
+  }, []);
 
-  useEffect(() => {
-    if (video.current) {
-      video.current.volume = videoVolume;
-    }
-    if (song.current) {
-      song.current.volume = audioVolume;
-    }
-  }, [audioVolume, videoVolume]);
-
-  const play = useCallback(async () => {
-    stop();
-    setSongFailed(false);
-    if (!videoSrc && !songSrc) {
+  const startSong = useCallback(() => {
+    stopSong();
+    const offset = video.current?.currentTime || 0;
+    if (!buffer || offset >= buffer.duration) {
       return;
     }
-    const newVideo = videoSrc ? document.createElement('video') : undefined;
-    const newSong = songSrc ? new Audio(songSrc) : undefined;
-    if (newVideo) {
-      newVideo.src = videoSrc!;
-      newVideo.playsInline = true;
-      newVideo.volume = videoVolume;
-      newVideo.onended = stop;
-    }
-    if (newSong) {
-      newSong.volume = audioVolume;
-      if (!newVideo) {
-        newSong.onended = stop;
-      }
-    }
-    video.current = newVideo;
-    song.current = newSong;
-    setPlaying(true);
+    source.current = getContext().createBufferSource();
+    source.current.buffer = buffer;
+    source.current.connect(songGain.current!);
+    source.current.start(0, offset);
+  }, [buffer, stopSong, getContext]);
 
-    const [videoResult, songResult] = await Promise.allSettled([
-      newVideo ? newVideo.play() : Promise.resolve(),
-      newSong ? newSong.play() : Promise.resolve(),
-    ]);
-    if (songResult.status === 'rejected') {
-      setSongFailed(true);
-      song.current = undefined;
+  // Has to run inside the click, browsers keep audio locked otherwise
+  const unlock = useCallback(() => {
+    const ctx = getContext();
+    // @ts-ignore - Safari only, plays even when the iPhone is on silent
+    if (navigator.audioSession) {
+      // @ts-ignore
+      navigator.audioSession.type = 'playback';
     }
-    if (
-      videoResult.status === 'rejected' &&
-      (songResult.status === 'rejected' || !newSong)
-    ) {
-      stop();
+    // A video from another domain would turn silent inside Web Audio
+    if (video.current && !videoGain.current && isSameOrigin(src)) {
+      videoGain.current = ctx.createGain();
+      videoGain.current.gain.value = mix.video_volume / 100;
+      ctx.createMediaElementSource(video.current).connect(videoGain.current);
+      videoGain.current.connect(ctx.destination);
+      video.current.volume = 1;
     }
-  }, [videoSrc, songSrc, audioVolume, videoVolume, stop]);
+    return ctx.resume();
+  }, [src, mix.video_volume, getContext]);
 
-  const toggle = useCallback(() => {
-    if (playing) {
-      stop();
-    } else {
-      play();
+  useEffect(() => {
+    setBuffer(undefined);
+    setFailed(false);
+    if (!song) {
+      return;
     }
-  }, [playing, play, stop]);
+    let cancelled = false;
+    getContext()
+      // decodeAudioData empties what it gets, keep the cached song intact
+      .decodeAudioData(song.slice(0))
+      .then((decoded) => !cancelled && setBuffer(decoded))
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [song, getContext]);
 
-  return { playing, songFailed, toggle, stop };
+  // Follow the video, so pausing, buffering and seeking stay in sync
+  useEffect(() => {
+    const element = video.current;
+    if (!element) {
+      return;
+    }
+    if (!element.paused) {
+      startSong();
+    }
+    element.addEventListener('playing', startSong);
+    element.addEventListener('pause', stopSong);
+    element.addEventListener('waiting', stopSong);
+    element.addEventListener('ended', stopSong);
+    return () => {
+      element.removeEventListener('playing', startSong);
+      element.removeEventListener('pause', stopSong);
+      element.removeEventListener('waiting', stopSong);
+      element.removeEventListener('ended', stopSong);
+      stopSong();
+    };
+  }, [startSong, stopSong]);
+
+  useEffect(() => {
+    if (songGain.current) {
+      songGain.current.gain.value = mix.audio_volume / 100;
+    }
+    if (videoGain.current) {
+      videoGain.current.gain.value = mix.video_volume / 100;
+    } else if (video.current) {
+      video.current.volume = mix.video_volume / 100;
+    }
+  }, [mix.audio_volume, mix.video_volume, buffer]);
+
+  useEffect(
+    () => () => {
+      context.current?.close();
+      context.current = undefined;
+      videoGain.current = undefined;
+    },
+    []
+  );
+
+  return { ready: !!buffer, failed, unlock };
 };

@@ -22,6 +22,7 @@ import { META_GRAPH_API_VERSION } from '@gitroom/nestjs-libraries/integrations/s
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 @Rules(
   "Instagram should have at least one attachment, if it's a story, it can have only one picture"
@@ -1353,6 +1354,47 @@ export class InstagramProvider
       duration: audio.duration_in_ms || 0,
       previewUrl: audio.download_url || '',
     }));
+  }
+
+  // Browsers can't play download_url directly, Meta's CDN blocks other sites
+  // and the link expires after about 1.5 days. Get a fresh link and hand the
+  // song itself to the dashboard.
+  @DashboardFunction()
+  async audioPreview(
+    token: string,
+    data: { id: string },
+    internalId?: string
+  ) {
+    if (!/^\d+$/.test(String(data?.id || ''))) {
+      return { error: 'invalid' };
+    }
+
+    const [accessToken, userToken] = token.split('___');
+    const { download_url: downloadUrl } = await (
+      await this.fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${
+          data.id
+        }?user_id=${internalId}&access_token=${userToken || accessToken}`
+      )
+    ).json();
+
+    if (!downloadUrl) {
+      return { error: 'no_preview' };
+    }
+
+    const song = await fetch(downloadUrl, {
+      signal: AbortSignal.timeout(30000),
+      // @ts-ignore - undici-only option, not in the lib.dom RequestInit type
+      dispatcher: getSsrfSafeDispatcher(),
+    });
+    if (!song.ok) {
+      console.log(`Instagram audio preview failed: ${song.status}`);
+      return { error: 'download' };
+    }
+
+    return {
+      content: Buffer.from(await song.arrayBuffer()).toString('base64'),
+    };
   }
 
   async postAnalytics(
