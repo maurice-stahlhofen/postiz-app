@@ -94,7 +94,8 @@ A single LinkedIn post with one comment
 - postsAndComments array length will be one
 
 Do not use this to update or delete existing posts.
-Some workspaces only allow type "draft", the result says so and the user then publishes the draft in Postiz.
+When you write the text yourself, first call writingStyleTool to match how the user writes, and for a video transcribeVideoTool to know what is said in it.
+Use the types "schedule" and "now" only when the user asked for it, otherwise create a draft. Some workspaces only allow drafts, the result says so.
 On success, each item in output contains a previewUrl the user can open to see the post.
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
 `,

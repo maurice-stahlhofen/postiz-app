@@ -1236,7 +1236,9 @@ export class PostsService {
     postId: string,
     settings: Record<string, any>,
     creationMethod: CreationMethod,
-    content?: string
+    content?: string,
+    // a draft that is about to be scheduled gets the checks drafts skip
+    willSchedule = false
   ): Promise<{ postId: string; publishDate: string }> {
     // Ordered as post -> comments, root includes integration and tags.
     const ordered = await this.getPostsRecursively(postId, true, orgId, true);
@@ -1314,7 +1316,7 @@ export class PostsService {
       );
     }
 
-    if (root.state !== 'DRAFT') {
+    if (root.state !== 'DRAFT' || willSchedule) {
       if (!validation.valid) {
         throw new BadRequestException(
           `${validation.name}: ${

@@ -84,6 +84,21 @@ export class MediaRepository {
     });
   }
 
+  saveTranscript(org: string, id: string, transcript: string) {
+    return this._media.model.media.update({
+      where: {
+        id,
+        organizationId: org,
+      },
+      data: {
+        transcript,
+      },
+      select: {
+        id: true,
+      },
+    });
+  }
+
   deleteMedia(org: string, id: string) {
     return this._media.model.media.update({
       where: {

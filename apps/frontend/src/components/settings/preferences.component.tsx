@@ -1,15 +1,17 @@
 'use client';
 
-import React, { FC, useCallback } from 'react';
+import React, { FC, useCallback, useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { Button } from '@gitroom/react/form/button';
 import { Slider } from '@gitroom/react/form/slider';
 
 interface Preferences {
   aiDraftOnly: boolean;
   reconnectTimer: boolean;
+  writingStyle: string | null;
 }
 
 export const usePreferences = () => {
@@ -30,11 +32,18 @@ const PreferencesComponent: FC = () => {
   const toaster = useToaster();
   const { data, isLoading, mutate } = usePreferences();
 
-  const change = useCallback(
-    (key: keyof Preferences) => async (value: 'on' | 'off') => {
+  const [style, setStyle] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setStyle(data?.writingStyle || '');
+  }, [data?.writingStyle]);
+
+  const save = useCallback(
+    async (preferences: Partial<Preferences>) => {
       const response = await fetch('/settings/preferences', {
         method: 'POST',
-        body: JSON.stringify({ [key]: value === 'on' }),
+        body: JSON.stringify(preferences),
       });
       if (!response.ok) {
         toaster.show(
@@ -48,6 +57,18 @@ const PreferencesComponent: FC = () => {
     },
     [mutate, t]
   );
+
+  const change = useCallback(
+    (key: 'aiDraftOnly' | 'reconnectTimer') => (value: 'on' | 'off') =>
+      save({ [key]: value === 'on' }),
+    [save]
+  );
+
+  const saveStyle = useCallback(async () => {
+    setSaving(true);
+    await save({ writingStyle: style.trim() });
+    setSaving(false);
+  }, [save, style]);
 
   if (isLoading || !data) {
     return null;
@@ -90,6 +111,37 @@ const PreferencesComponent: FC = () => {
           />
         </div>
       ))}
+      <div className="flex flex-col gap-[12px]">
+        <div className="flex flex-col">
+          <div className="text-[14px]">{t('writing_style', 'My style')}</div>
+          <div className="text-[12px] text-customColor18">
+            {t(
+              'writing_style_description',
+              'Claude and other connected assistants read this before they write a post for you.'
+            )}
+          </div>
+        </div>
+        <textarea
+          value={style}
+          maxLength={3000}
+          onChange={(e) => setStyle(e.target.value)}
+          placeholder={t(
+            'writing_style_placeholder',
+            'For example: Spanish, friendly and motivating, short sentences. At most 3 emojis. Always end with "Escríbeme PLAN por DM". Never promise medical results.'
+          )}
+          className="w-full min-h-[140px] p-[12px] text-[14px] rounded-[8px] bg-newBgColorInner border border-newTableBorder outline-none text-textColor placeholder-textColor/50"
+        />
+        <div>
+          <Button
+            onClick={saveStyle}
+            loading={saving}
+            disabled={style.trim() === (data.writingStyle || '')}
+            className="rounded-[8px]"
+          >
+            {t('save', 'Save')}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 };

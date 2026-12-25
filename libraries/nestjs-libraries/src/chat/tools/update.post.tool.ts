@@ -32,10 +32,12 @@ export class UpdatePostTool implements AgentToolInterface {
         },
       },
       description: `
-Change the text and / or the date of an existing post (draft or scheduled) that was NOT published yet.
+Change the text, the date and / or the status of an existing post (draft or scheduled) that was NOT published yet.
 Find the post first (list your posts) and pass its "id" here, a post created for several channels has a separate id on each channel.
 Only what you pass changes: media, settings and comments stay as they are. Use postSettingsTool for the settings.
-Moving the date of a draft keeps it a draft.
+A draft stays a draft until you pass a status: "schedule" publishes it at its date, "now" publishes it right away, "draft" takes a scheduled post back.
+Only schedule or publish when the user asked for it, and tell the user which channel and time it is.
+When you write the text yourself, call writingStyleTool first.
 If the post cannot be updated, the result contains output.errors explaining why.
 `,
       inputSchema: z.object({
@@ -50,12 +52,17 @@ If the post cannot be updated, the result contains output.errors explaining why.
           .string()
           .optional()
           .describe('The new date in UTC, for example 2026-08-20T17:00:00'),
+        status: z
+          .enum(['draft', 'schedule', 'now'])
+          .optional()
+          .describe('Leave it out to keep the status'),
       }),
       outputSchema: z.object({
         output: z
           .object({
             postId: z.string(),
             publishDate: z.string(),
+            status: z.string(),
           })
           .or(z.object({ errors: z.string() })),
       }),
@@ -65,11 +72,19 @@ If the post cannot be updated, the result contains output.errors explaining why.
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        if (inputData.content === undefined && !inputData.date) {
-          return { output: { errors: 'Pass a content or a date to change' } };
+        const { content, status } = inputData;
+        if (content === undefined && !inputData.date && !status) {
+          return {
+            output: { errors: 'Pass a content, a date or a status to change' },
+          };
         }
 
-        const date = inputData.date ? dayjs.utc(inputData.date) : undefined;
+        const date =
+          status === 'now'
+            ? dayjs.utc()
+            : inputData.date
+            ? dayjs.utc(inputData.date)
+            : undefined;
         if (date && !date.isValid()) {
           return { output: { errors: 'The date is not valid' } };
         }
@@ -83,11 +98,27 @@ If the post cannot be updated, the result contains output.errors explaining why.
         }
 
         if (
-          post.state !== 'DRAFT' &&
+          (post.state !== 'DRAFT' || (status && status !== 'draft')) &&
           (await this._organizationService.getPreferences(organizationId))
             ?.aiDraftOnly
         ) {
           return { output: { errors: AI_DRAFT_ONLY } };
+        }
+
+        // what the post is after this call
+        const scheduled = status
+          ? status !== 'draft'
+          : post.state !== 'DRAFT';
+        if (
+          status === 'schedule' &&
+          (date || dayjs.utc(post.publishDate)).isBefore(dayjs.utc())
+        ) {
+          return {
+            output: {
+              errors:
+                'The date of this post is in the past, pass a new date or the status "now"',
+            },
+          };
         }
 
         try {
@@ -97,22 +128,37 @@ If the post cannot be updated, the result contains output.errors explaining why.
             inputData.id,
             {},
             'MCP',
-            inputData.content
+            content,
+            scheduled
           );
 
-          if (!date) {
-            return { output };
+          const publishDate = date
+            ? date.format('YYYY-MM-DDTHH:mm:ss')
+            : output.publishDate;
+          if (date) {
+            await this._postsService.changeDate(
+              organizationId,
+              inputData.id,
+              publishDate,
+              post.state === 'DRAFT' || status ? 'update' : 'schedule'
+            );
           }
 
-          const publishDate = date.format('YYYY-MM-DDTHH:mm:ss');
-          await this._postsService.changeDate(
-            organizationId,
-            inputData.id,
-            publishDate,
-            post.state === 'DRAFT' ? 'update' : 'schedule'
-          );
+          if (status) {
+            await this._postsService.changePostStatus(
+              organizationId,
+              inputData.id,
+              scheduled ? 'schedule' : 'draft'
+            );
+          }
 
-          return { output: { postId: output.postId, publishDate } };
+          return {
+            output: {
+              postId: output.postId,
+              publishDate,
+              status: scheduled ? 'QUEUE' : 'DRAFT',
+            },
+          };
         } catch (err: any) {
           return {
             output: { errors: err?.message || 'Failed to update the post' },

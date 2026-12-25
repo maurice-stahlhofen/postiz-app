@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class PreferencesDto {
   @IsOptional()
@@ -8,4 +8,9 @@ export class PreferencesDto {
   @IsOptional()
   @IsBoolean()
   reconnectTimer?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  writingStyle?: string;
 }

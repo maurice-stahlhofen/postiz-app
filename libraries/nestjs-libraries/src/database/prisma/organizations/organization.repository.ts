@@ -708,6 +708,7 @@ export class OrganizationRepository {
       select: {
         aiDraftOnly: true,
         reconnectTimer: true,
+        writingStyle: true,
       },
     });
   }
@@ -720,10 +721,12 @@ export class OrganizationRepository {
       data: {
         aiDraftOnly: body.aiDraftOnly,
         reconnectTimer: body.reconnectTimer,
+        writingStyle: body.writingStyle,
       },
       select: {
         aiDraftOnly: true,
         reconnectTimer: true,
+        writingStyle: true,
       },
     });
   }

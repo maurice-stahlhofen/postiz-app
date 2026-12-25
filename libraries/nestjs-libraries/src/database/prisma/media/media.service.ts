@@ -22,11 +22,14 @@ import { randomBytes } from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { createReadStream, createWriteStream } from 'fs';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { extname, join, resolve, sep } from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
+import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
+import { timer } from '@gitroom/helpers/utils/timer';
+import { transcribeAudio } from '@gitroom/nestjs-libraries/upload/whisper';
 import { MixMusicDto } from '@gitroom/nestjs-libraries/dtos/media/mix.music.dto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
@@ -96,6 +99,7 @@ const run = promisify(execFile);
 @Injectable()
 export class MediaService {
   private storage = UploadFactory.createStorage();
+  private _transcriptions = new Map<string, Promise<string>>();
   private processor = UploadFactory.createProcessor();
 
   constructor(
@@ -176,18 +180,126 @@ export class MediaService {
         this.storage,
         Readable.toWeb(createReadStream(output)) as any
       );
-      return await this.saveFile(
+      const saved = await this.saveFile(
         org,
         uploaded.filename,
         uploaded.path,
         media.originalName || undefined
       );
+      // the words stay the same, and are harder to hear with music on top
+      if (media.transcript !== null) {
+        await this._mediaRepository.saveTranscript(
+          org,
+          saved.id,
+          media.transcript
+        );
+      }
+      return saved;
     } catch (err) {
       if (err instanceof HttpException) {
         throw err;
       }
       console.log('Failed to mix music:', err);
       throw new BadRequestException('Could not add the music to this video');
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+
+  // The same with a song behind a link, for callers that can't send a file
+  async mixMusicFromUrl(
+    org: string,
+    id: string,
+    url: string,
+    body: MixMusicDto
+  ) {
+    if (!(await isSafePublicHttpsUrl(url))) {
+      throw new BadRequestException('The song needs a public https link');
+    }
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(40000),
+      // @ts-ignore - undici-only option, not in the lib.dom RequestInit type
+      dispatcher: ssrfSafeDispatcher,
+    }).catch((): undefined => undefined);
+    if (!response?.ok || !response.body) {
+      throw new BadRequestException('The song could not be downloaded');
+    }
+
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of response.body as any) {
+      size += chunk.length;
+      if (size > 30 * 1024 * 1024) {
+        throw new BadRequestException('The song can have up to 30 MB');
+      }
+      chunks.push(Buffer.from(chunk));
+    }
+    return this.mixMusic(org, id, Buffer.concat(chunks), body);
+  }
+
+  // What is said in a video, written down once by the whisper server and then
+  // kept with the media. Long videos answer "processing": the work goes on and
+  // the next call gets the result.
+  async transcribe(
+    org: string,
+    id: string
+  ): Promise<{ status: 'ready' | 'processing'; transcript?: string }> {
+    const media = await this._mediaRepository.getMediaById(id);
+    if (!media || media.organizationId !== org || media.deletedAt) {
+      throw new BadRequestException('Media not found');
+    }
+    if (media.transcript !== null) {
+      return { status: 'ready', transcript: media.transcript };
+    }
+    if (!media.path.toLowerCase().endsWith('.mp4')) {
+      throw new BadRequestException('Only videos can be transcribed');
+    }
+
+    let job = this._transcriptions.get(id);
+    if (!job) {
+      job = this.runTranscription(org, id, media.path).finally(() =>
+        this._transcriptions.delete(id)
+      );
+      // nobody may be waiting anymore when it fails
+      job.catch(() => {});
+      this._transcriptions.set(id, job);
+    }
+
+    // stays below the time a proxy keeps the request open
+    const transcript = await Promise.race([job, timer(50000)]);
+    return typeof transcript === 'string'
+      ? { status: 'ready', transcript }
+      : { status: 'processing' };
+  }
+
+  private async runTranscription(org: string, id: string, path: string) {
+    const folder = await mkdtemp(join(tmpdir(), 'transcribe-'));
+    try {
+      const video = await this.localVideo(path, folder);
+      const { stdout } = await run('ffprobe', [
+        ...['-v', 'error', '-protocol_whitelist', 'file'],
+        ...['-select_streams', 'a', '-show_entries', 'stream=index'],
+        ...['-of', 'csv=p=0', video],
+      ]);
+
+      let transcript = '';
+      if (stdout.trim()) {
+        const audio = join(folder, 'audio.wav');
+        await run('ffmpeg', [
+          ...['-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', video],
+          ...['-map', '0:a:0', '-ac', '1', '-ar', '16000', audio],
+        ]);
+        transcript = await transcribeAudio(await readFile(audio));
+      }
+
+      await this._mediaRepository.saveTranscript(org, id, transcript);
+      return transcript;
+    } catch (err) {
+      console.log('Failed to transcribe media:', err);
+      if (err instanceof HttpException) {
+        throw err;
+      }
+      throw new BadRequestException('Could not listen to this video');
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

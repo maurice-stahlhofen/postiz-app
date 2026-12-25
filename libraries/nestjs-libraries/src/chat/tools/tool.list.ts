@@ -19,6 +19,13 @@ import { PostSettingsTool } from '@gitroom/nestjs-libraries/chat/tools/post.sett
 import { UpdatePostTool } from '@gitroom/nestjs-libraries/chat/tools/update.post.tool';
 import { FindSlotTool } from '@gitroom/nestjs-libraries/chat/tools/find.slot.tool';
 import { AnalyticsTool } from '@gitroom/nestjs-libraries/chat/tools/analytics.tool';
+import { TranscribeVideoTool } from '@gitroom/nestjs-libraries/chat/tools/transcribe.video.tool';
+import { WritingStyleTool } from '@gitroom/nestjs-libraries/chat/tools/writing.style.tool';
+import { ManageChannelTool } from '@gitroom/nestjs-libraries/chat/tools/manage.channel.tool';
+import { DeleteMediaTool } from '@gitroom/nestjs-libraries/chat/tools/delete.media.tool';
+import { AddMusicTool } from '@gitroom/nestjs-libraries/chat/tools/add.music.tool';
+import { NotificationsTool } from '@gitroom/nestjs-libraries/chat/tools/notifications.tool';
+import { SaveWritingStyleTool } from '@gitroom/nestjs-libraries/chat/tools/save.writing.style.tool';
 import { DeletePostTool } from '@gitroom/nestjs-libraries/chat/tools/delete.post.tool';
 import { UploadWidgetTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.tool';
 import { UploadWidgetTicketTool } from '@gitroom/nestjs-libraries/chat/tools/upload.widget.ticket.tool';
@@ -35,6 +42,13 @@ export const toolList = [
   UpdatePostTool,
   FindSlotTool,
   AnalyticsTool,
+  TranscribeVideoTool,
+  WritingStyleTool,
+  ManageChannelTool,
+  DeleteMediaTool,
+  AddMusicTool,
+  NotificationsTool,
+  SaveWritingStyleTool,
   DeletePostTool,
   GenerateVideoOptionsTool,
   VideoFunctionTool,
