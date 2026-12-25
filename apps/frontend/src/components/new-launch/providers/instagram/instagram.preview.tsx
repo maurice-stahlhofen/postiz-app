@@ -90,15 +90,16 @@ const ReelFeedPreview: FC<{
     if (music.current) {
       music.current.currentTime = 0;
     }
-    try {
-      await Promise.all([
-        video.current.play(),
-        ...(music.current ? [music.current.play()] : []),
-      ]);
-      setPlaying(true);
-    } catch (err) {
+    // A song link that expired or is blocked must not keep the video silent
+    const [videoResult] = await Promise.allSettled([
+      video.current.play(),
+      ...(music.current ? [music.current.play()] : []),
+    ]);
+    if (videoResult.status === 'rejected') {
       stop();
+      return;
     }
+    setPlaying(true);
   }, [playing, stop]);
 
   return (

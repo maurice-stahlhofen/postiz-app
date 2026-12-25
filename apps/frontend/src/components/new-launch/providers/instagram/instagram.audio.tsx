@@ -6,6 +6,16 @@ import { useCustomProviderFunction } from '@gitroom/frontend/components/launches
 import { Select } from '@gitroom/react/form/select';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
+import { useIntegration } from '@gitroom/frontend/components/launches/helpers/use.integration';
+import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
+import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import {
+  AUDIO_MIX_PRESETS,
+  AudioMix,
+  loadAudioMix,
+  saveAudioMix,
+  useAudioMixPlayer,
+} from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.mix';
 
 interface AudioResult {
   id: string;
@@ -59,6 +69,14 @@ export const InstagramAudioSelector: FC<{
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string>('');
   const player = useRef<HTMLAudioElement | undefined>(undefined);
+  const { integration, value: posts } = useIntegration();
+  const mediaDir = useMediaDirectory();
+  const firstMedia = posts?.[0]?.image;
+  const videoSrc =
+    firstMedia?.length === 1 && hasExtension(firstMedia[0].path, 'mp4')
+      ? mediaDir.set(firstMedia[0].path)
+      : undefined;
+  const mixPlayer = useAudioMixPlayer(videoSrc, value?.previewUrl, value);
 
   useEffect(() => {
     const settings = getValues()[name];
@@ -148,28 +166,47 @@ export const InstagramAudioSelector: FC<{
         artist: audio.artist,
         image: audio.image,
         previewUrl: audio.previewUrl,
-        audio_volume: 100,
-        video_volume: 100,
+        ...loadAudioMix(integration?.id),
       });
     },
-    [emit, stopPreview]
+    [emit, stopPreview, integration?.id]
   );
 
   const removeAudio = useCallback(() => {
+    mixPlayer.stop();
     emit(undefined);
-  }, [emit]);
+  }, [emit, mixPlayer.stop]);
 
   const changeVolume = useCallback(
     (key: 'audio_volume' | 'video_volume', volume: number) => {
       if (!value) {
         return;
       }
-      emit({
+      const newValue = {
         ...value,
         [key]: volume,
+      };
+      saveAudioMix(integration?.id, {
+        audio_volume: newValue.audio_volume ?? 100,
+        video_volume: newValue.video_volume ?? 100,
+      });
+      emit(newValue);
+    },
+    [emit, value, integration?.id]
+  );
+
+  const applyPreset = useCallback(
+    (mix: AudioMix) => {
+      if (!value) {
+        return;
+      }
+      saveAudioMix(integration?.id, mix);
+      emit({
+        ...value,
+        ...mix,
       });
     },
-    [emit, value]
+    [emit, value, integration?.id]
   );
 
   if (disabled) {
@@ -217,6 +254,28 @@ export const InstagramAudioSelector: FC<{
               X
             </div>
           </div>
+          <div className="flex flex-wrap gap-[6px]">
+            {AUDIO_MIX_PRESETS.map((preset) => {
+              const active =
+                (value.audio_volume ?? 100) === preset.mix.audio_volume &&
+                (value.video_volume ?? 100) === preset.mix.video_volume;
+              return (
+                <div
+                  key={preset.key}
+                  className={clsx(
+                    'h-[32px] px-[12px] inline-flex items-center cursor-pointer border rounded-[8px] text-[12px]',
+                    active
+                      ? 'border-textColor'
+                      : 'border-newTableBorder opacity-70 hover:opacity-100'
+                  )}
+                  onClick={() => applyPreset(preset.mix)}
+                >
+                  {t(`instagram_audio_preset_${preset.key}`, preset.label)} (
+                  {preset.mix.audio_volume}/{preset.mix.video_volume})
+                </div>
+              );
+            })}
+          </div>
           <div className="flex gap-[18px]">
             <div className="flex-1 flex flex-col gap-[6px]">
               <div className="text-[12px]">
@@ -247,6 +306,39 @@ export const InstagramAudioSelector: FC<{
                   changeVolume('video_volume', +e.target.value)
                 }
               />
+            </div>
+          </div>
+          <div className="flex items-center gap-[12px]">
+            <div
+              className={clsx(
+                'h-[32px] px-[12px] inline-flex items-center border-newTableBorder border rounded-[8px] text-[12px]',
+                value.previewUrl
+                  ? 'cursor-pointer'
+                  : 'cursor-not-allowed opacity-50'
+              )}
+              onClick={value.previewUrl ? mixPlayer.toggle : undefined}
+            >
+              {mixPlayer.playing
+                ? t('instagram_audio_stop_mix', 'Stop')
+                : videoSrc
+                ? t('instagram_audio_listen_mix', 'Listen to mix')
+                : t('instagram_audio_listen_song', 'Listen to song')}
+            </div>
+            <div className="text-[12px] opacity-70">
+              {!value.previewUrl
+                ? t(
+                    'instagram_audio_no_preview',
+                    'No song preview, pick the song again to listen'
+                  )
+                : mixPlayer.songFailed
+                ? t(
+                    'instagram_audio_preview_failed',
+                    'Song preview could not load, pick the song again'
+                  )
+                : t(
+                    'instagram_audio_mix_hint',
+                    'Approximate, Instagram mixes the final audio'
+                  )}
             </div>
           </div>
         </div>
