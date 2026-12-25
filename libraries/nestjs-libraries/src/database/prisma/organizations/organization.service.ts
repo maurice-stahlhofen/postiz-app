@@ -1,3 +1,4 @@
+import { PreferencesDto } from '@gitroom/nestjs-libraries/dtos/settings/preferences.dto';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { HttpException, Injectable } from '@nestjs/common';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
@@ -218,5 +219,13 @@ export class OrganizationService {
       orgId,
       shortlink
     );
+  }
+
+  getPreferences(orgId: string) {
+    return this._organizationRepository.getPreferences(orgId);
+  }
+
+  updatePreferences(orgId: string, body: PreferencesDto) {
+    return this._organizationRepository.updatePreferences(orgId, body);
   }
 }

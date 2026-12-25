@@ -181,6 +181,8 @@ export interface SocialProvider
     ISocialMediaIntegration {
   identifier: string;
   refreshWait?: boolean;
+  // days after which the platform ends a login, however often it was refreshed
+  reconnectAfterDays?: number;
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;
   refreshCron?: boolean;

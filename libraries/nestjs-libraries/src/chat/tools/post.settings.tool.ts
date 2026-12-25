@@ -3,11 +3,16 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { AI_DRAFT_ONLY } from '@gitroom/nestjs-libraries/chat/draft.only';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 
 @Injectable()
 export class PostSettingsTool implements AgentToolInterface {
-  constructor(private _postsService: PostsService) {}
+  constructor(
+    private _postsService: PostsService,
+    private _organizationService: OrganizationService
+  ) {}
   name = 'postSettingsTool';
 
   run() {
@@ -70,6 +75,19 @@ If validation fails, the result contains output.errors describing what to fix; t
           }),
           {} as Record<string, any>
         );
+
+        const post = await this._postsService.getPostById(
+          inputData.id,
+          organizationId
+        );
+        if (
+          post &&
+          post.state !== 'DRAFT' &&
+          (await this._organizationService.getPreferences(organizationId))
+            ?.aiDraftOnly
+        ) {
+          return { output: { errors: AI_DRAFT_ONLY } };
+        }
 
         try {
           const output = await this._postsService.updatePostSettings(

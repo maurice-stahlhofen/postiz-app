@@ -7,6 +7,8 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { AllProvidersSettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 import { Integration } from '@prisma/client';
+import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { AI_DRAFT_ONLY } from '@gitroom/nestjs-libraries/chat/draft.only';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 import {
   ValidUrlExtension,
@@ -62,7 +64,8 @@ const toMedia = (
 export class IntegrationSchedulePostTool implements AgentToolInterface {
   constructor(
     private _postsService: PostsService,
-    private _integrationService: IntegrationService
+    private _integrationService: IntegrationService,
+    private _organizationService: OrganizationService
   ) {}
   name = 'integrationSchedulePostTool';
 
@@ -91,6 +94,7 @@ A single LinkedIn post with one comment
 - postsAndComments array length will be one
 
 Do not use this to update or delete existing posts.
+Some workspaces only allow type "draft", the result says so and the user then publishes the draft in Postiz.
 On success, each item in output contains a previewUrl the user can open to see the post.
 If validation fails, the result contains output.errors describing what to fix; the call can be retried with corrected parameters.
 `,
@@ -176,6 +180,18 @@ If validation fails, the result contains output.errors describing what to fix; t
           (context?.requestContext as any)?.get('organization') as string
         ).id;
         const finalOutput = [];
+
+        if (
+          inputData.socialPost.some((p: any) => p.type !== 'draft') &&
+          (await this._organizationService.getPreferences(organizationId))
+            ?.aiDraftOnly
+        ) {
+          return {
+            output: {
+              errors: `${AI_DRAFT_ONLY}. Try again with type "draft"`,
+            },
+          };
+        }
 
         const integrations = {} as Record<string, Integration>;
         for (const platform of inputData.socialPost) {

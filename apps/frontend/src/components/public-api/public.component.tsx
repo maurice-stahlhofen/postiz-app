@@ -72,8 +72,10 @@ const officialConnectorClients = [
   'Grok Bot',
 ] as const;
 
+// from the domain root, like the sign-in metadata of the backend: a backend
+// below a path (/api) would not match it
 export const getMcpOauthUrl = (mcpBase: string) =>
-  `${mcpBase}/mcp-oauth-dynamic`;
+  mcpBase ? new URL('/mcp-oauth-dynamic', mcpBase).toString() : '';
 
 export const isRemoteMcpClient = (client: string): client is RemoteMcpClient =>
   client in remoteMcpClients;

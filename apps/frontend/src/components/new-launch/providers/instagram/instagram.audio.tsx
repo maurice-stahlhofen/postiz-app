@@ -286,7 +286,7 @@ export const InstagramAudioSelector: FC<{
         </div>
       ) : (
         <div className="flex flex-col gap-[6px]">
-          <div className="flex gap-[6px]">
+          <div className="flex gap-[6px] mobile:flex-wrap">
             <Select
               label=""
               name="instagram_audio_type"
@@ -302,7 +302,7 @@ export const InstagramAudioSelector: FC<{
                 {t('instagram_original_sound', 'Original sound')}
               </option>
             </Select>
-            <div className="flex-1 h-[42px] bg-newBgColorInner border-newTableBorder border rounded-[8px] flex items-center">
+            <div className="flex-1 mobile:order-first mobile:basis-full h-[42px] bg-newBgColorInner border-newTableBorder border rounded-[8px] flex items-center">
               <input
                 className="h-full w-full bg-transparent outline-none px-[16px] text-[14px] text-textColor placeholder-textColor"
                 placeholder={t(

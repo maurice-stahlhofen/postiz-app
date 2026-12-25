@@ -1357,7 +1357,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         </BottomSheet>
       )}
       <CopilotPopup
-        className="mobile:!z-[460] mobile:!bottom-[112px]"
+        className="mobile:!hidden"
         hitEscapeToClose={false}
         clickOutsideToClose={true}
         instructions={`

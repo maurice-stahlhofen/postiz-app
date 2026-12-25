@@ -1,3 +1,4 @@
+import { PreferencesDto } from '@gitroom/nestjs-libraries/dtos/settings/preferences.dto';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Role, ShortLinkPreference, SubscriptionTier } from '@prisma/client';
 import { Injectable } from '@nestjs/common';
@@ -695,6 +696,34 @@ export class OrganizationRepository {
       },
       data: {
         shortlink,
+      },
+    });
+  }
+
+  getPreferences(orgId: string) {
+    return this._organization.model.organization.findUnique({
+      where: {
+        id: orgId,
+      },
+      select: {
+        aiDraftOnly: true,
+        reconnectTimer: true,
+      },
+    });
+  }
+
+  updatePreferences(orgId: string, body: PreferencesDto) {
+    return this._organization.model.organization.update({
+      where: {
+        id: orgId,
+      },
+      data: {
+        aiDraftOnly: body.aiDraftOnly,
+        reconnectTimer: body.reconnectTimer,
+      },
+      select: {
+        aiDraftOnly: true,
+        reconnectTimer: true,
       },
     });
   }

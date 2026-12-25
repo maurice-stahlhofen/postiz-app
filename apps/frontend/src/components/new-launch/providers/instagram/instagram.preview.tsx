@@ -11,12 +11,14 @@ import { useSettings } from '@gitroom/frontend/components/launches/helpers/use.v
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import clsx from 'clsx';
 import {
-  AUDIO_MIX_PRESETS,
-  AudioMix,
   saveAudioMix,
-  useSongMix,
   useSongPreview,
 } from '@gitroom/frontend/components/new-launch/providers/instagram/instagram.mix';
+import {
+  AUDIO_MIX_PRESETS,
+  AudioMix,
+  useSongMix,
+} from '@gitroom/frontend/components/launches/helpers/use.song.mix';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 interface PreviewAudio {
@@ -99,7 +101,7 @@ const ReelFeedPreview: FC<{
   return (
     <div className="flex flex-col gap-[6px] w-full items-center">
       <div
-        className="relative w-full max-w-[340px] aspect-[9/16] max-h-[640px] bg-black rounded-[24px] overflow-hidden text-white cursor-pointer"
+        className="relative w-full max-w-[340px] mobile:max-w-[max(240px,calc((100dvh-250px)*9/16))] aspect-[9/16] max-h-[640px] bg-black rounded-[24px] overflow-hidden text-white cursor-pointer"
         onClick={toggle}
       >
         <video
@@ -146,7 +148,7 @@ const ReelFeedPreview: FC<{
           </div>
         )}
 
-        <div className="absolute right-[10px] bottom-[96px] flex flex-col items-center gap-[16px] pointer-events-none">
+        <div className="absolute right-[10px] bottom-[96px] flex flex-col items-center gap-[16px] mobile:gap-[6px] pointer-events-none">
           <ReelAction d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z" />
           <ReelAction d="M21 12a8 8 0 0 1-11.5 7.2L3 21l1.8-6A8 8 0 1 1 21 12z" />
           <ReelAction d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />

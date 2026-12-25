@@ -3,11 +3,16 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { Injectable } from '@nestjs/common';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import { AI_DRAFT_ONLY } from '@gitroom/nestjs-libraries/chat/draft.only';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
 
 @Injectable()
 export class DeletePostTool implements AgentToolInterface {
-  constructor(private _postsService: PostsService) {}
+  constructor(
+    private _postsService: PostsService,
+    private _organizationService: OrganizationService
+  ) {}
   name = 'deletePostTool';
   optionalOnSelfHosted = true;
 
@@ -67,6 +72,14 @@ If the post cannot be deleted, the result contains output.errors explaining why.
                 'This id belongs to a comment, pass the id of the main post',
             },
           };
+        }
+
+        if (
+          post.state !== 'DRAFT' &&
+          (await this._organizationService.getPreferences(organizationId))
+            ?.aiDraftOnly
+        ) {
+          return { output: { errors: AI_DRAFT_ONLY } };
         }
 
         await this._postsService.deletePost(organizationId, post.group);

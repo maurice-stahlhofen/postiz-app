@@ -267,7 +267,8 @@ export class NoAuthIntegrationsController {
           ? AuthService.fixedEncryption(
               Buffer.from(body.code, 'base64').toString()
             )
-          : undefined
+          : undefined,
+        new Date()
       );
 
     this._refreshIntegrationService
@@ -447,7 +448,8 @@ export class NoAuthIntegrationsController {
       // cookies JSON comes from the request
       AuthService.fixedEncryption(
         Buffer.from(body.cookies, 'base64').toString()
-      )
+      ),
+      new Date()
     );
 
     return { success: true };

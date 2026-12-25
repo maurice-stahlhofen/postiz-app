@@ -18,8 +18,16 @@ import { TypedSearchAttributes } from '@temporalio/common';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { MediaProcessorJob } from '@gitroom/nestjs-libraries/upload/media.processor.interface';
-import { extname } from 'path';
 import { randomBytes } from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { createReadStream, createWriteStream } from 'fs';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { extname, join, resolve, sep } from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
+import { MixMusicDto } from '@gitroom/nestjs-libraries/dtos/media/mix.music.dto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import {
@@ -81,6 +89,10 @@ const USABLE_AS_IS = new Set([
   '.gif',
 ]);
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { fileTypeFromBuffer } = require('file-type');
+const run = promisify(execFile);
+
 @Injectable()
 export class MediaService {
   private storage = UploadFactory.createStorage();
@@ -100,6 +112,112 @@ export class MediaService {
 
   getMediaById(id: string) {
     return this._mediaRepository.getMediaById(id);
+  }
+
+  // Songs from the user, not from a platform's library: the result is a plain
+  // video with one sound track, so it works on every channel
+  async mixMusic(org: string, id: string, song: Buffer, body: MixMusicDto) {
+    const media = await this._mediaRepository.getMediaById(id);
+    if (!media || media.organizationId !== org || media.deletedAt) {
+      throw new BadRequestException('Media not found');
+    }
+    if (!media.path.toLowerCase().endsWith('.mp4')) {
+      throw new BadRequestException('Music can only be added to a video');
+    }
+
+    const detected = await fileTypeFromBuffer(song);
+    if (!detected || !/^(audio\/|video\/mp4$)/.test(detected.mime)) {
+      throw new BadRequestException('This is not a music file');
+    }
+
+    const folder = await mkdtemp(join(tmpdir(), 'mix-'));
+    try {
+      const video = await this.localVideo(media.path, folder);
+      const music = join(folder, 'song');
+      const output = join(folder, 'output.mp4');
+      await writeFile(music, song);
+
+      const probe = async (path: string) =>
+        JSON.parse(
+          (
+            await run('ffprobe', [
+              ...['-v', 'error', '-protocol_whitelist', 'file'],
+              ...['-show_entries', 'format=duration:stream=codec_type'],
+              ...['-of', 'json', path],
+            ])
+          ).stdout
+        );
+
+      const [videoInfo, songInfo] = [await probe(video), await probe(music)];
+      const duration = +videoInfo.format.duration;
+      if (body.start >= +songInfo.format.duration) {
+        throw new BadRequestException('The song is over at this position');
+      }
+
+      const hasSound = videoInfo.streams.some(
+        (p: { codec_type: string }) => p.codec_type === 'audio'
+      );
+      const songFilter = `[1:a:0]volume=${body.audio_volume / 100},apad`;
+
+      await run('ffmpeg', [
+        ...['-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', video],
+        ...['-protocol_whitelist', 'file', '-ss', String(body.start)],
+        ...['-i', music, '-filter_complex'],
+        hasSound
+          ? `[0:a:0]volume=${body.video_volume / 100},apad[v];${songFilter}[s];` +
+            `[v][s]amix=inputs=2:normalize=0,alimiter=limit=0.97:level=0[out]`
+          : `${songFilter}[out]`,
+        ...['-map', '0:v:0', '-map', '[out]', '-c:v', 'copy', '-c:a', 'aac'],
+        ...['-b:a', '192k', '-ar', '48000', '-t', String(duration)],
+        ...['-movflags', '+faststart', output],
+      ]);
+
+      const uploaded = await uploadStreamToStorage(
+        this.storage,
+        Readable.toWeb(createReadStream(output)) as any
+      );
+      return await this.saveFile(
+        org,
+        uploaded.filename,
+        uploaded.path,
+        media.originalName || undefined
+      );
+    } catch (err) {
+      if (err instanceof HttpException) {
+        throw err;
+      }
+      console.log('Failed to mix music:', err);
+      throw new BadRequestException('Could not add the music to this video');
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+
+  // The video as a file on this server, downloaded if it is stored elsewhere
+  private async localVideo(path: string, folder: string) {
+    const uploads = process.env.FRONTEND_URL + '/uploads';
+    if (process.env.UPLOAD_DIRECTORY && path.startsWith(uploads + '/')) {
+      const base = resolve(process.env.UPLOAD_DIRECTORY);
+      const file = resolve(base + path.slice(uploads.length));
+      if (!file.startsWith(base + sep)) {
+        throw new BadRequestException('Media not found');
+      }
+      return file;
+    }
+
+    const file = join(folder, 'video.mp4');
+    const response = await fetch(path, {
+      // @ts-ignore - undici-only option, not in the lib.dom RequestInit type
+      dispatcher: ssrfSafeDispatcher,
+    });
+    if (!response.ok || !response.body) {
+      throw new BadRequestException('Media not found');
+    }
+    await pipeline(
+      Readable.fromWeb(response.body as any),
+      createWriteStream(file)
+    );
+    return file;
   }
 
   async generateImage(

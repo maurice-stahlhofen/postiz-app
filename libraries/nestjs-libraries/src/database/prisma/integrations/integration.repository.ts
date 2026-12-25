@@ -191,6 +191,7 @@ export class IntegrationRepository {
             rootInternalId: true,
             refreshToken: true,
             tokenExpiration: true,
+            connectedAt: true,
           },
         })
       : null;
@@ -229,6 +230,7 @@ export class IntegrationRepository {
         ...(fresh?.tokenExpiration
           ? { tokenExpiration: fresh.tokenExpiration }
           : {}),
+        ...(fresh?.connectedAt ? { connectedAt: fresh.connectedAt } : {}),
         disabled: false,
         deletedAt: null,
         refreshNeeded: false,
@@ -331,7 +333,8 @@ export class IntegrationRepository {
     isBetweenSteps = false,
     refresh?: string,
     timezone?: number,
-    customInstanceDetails?: string
+    customInstanceDetails?: string,
+    connectedAt?: Date
   ) {
     const postTimes = timezone
       ? {
@@ -367,6 +370,8 @@ export class IntegrationRepository {
         refreshNeeded: false,
         rootInternalId: internalId,
         ...(customInstanceDetails ? { customInstanceDetails } : {}),
+        // only a login by the user sets it, a token refresh keeps the old one
+        ...(connectedAt ? { connectedAt } : {}),
         additionalSettings: additionalSettings
           ? JSON.stringify(additionalSettings)
           : '[]',
@@ -376,6 +381,8 @@ export class IntegrationRepository {
           ? { additionalSettings: JSON.stringify(additionalSettings) }
           : {}),
         ...(customInstanceDetails ? { customInstanceDetails } : {}),
+        // only a login by the user sets it, a token refresh keeps the old one
+        ...(connectedAt ? { connectedAt } : {}),
         type: type as any,
         ...(!refresh
           ? {

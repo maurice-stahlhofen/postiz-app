@@ -23,6 +23,7 @@ import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.str
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
+import { MixMusicDto } from '@gitroom/nestjs-libraries/dtos/media/mix.music.dto';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
 import { VideoFunctionDto } from '@gitroom/nestjs-libraries/dtos/videos/video.function.dto';
 
@@ -161,6 +162,23 @@ export class MediaController {
       file.path,
       file.originalname
     );
+  }
+
+  // Mixes a song of the user into a video of the library, as a new video
+  @Post('/:id/music')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 30 * 1024 * 1024 } })
+  )
+  mixMusic(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: MixMusicDto
+  ) {
+    if (!file) {
+      throw new BadRequestException('No file provided');
+    }
+    return this._mediaService.mixMusic(org.id, id, file.buffer, body);
   }
 
   @Post('/:endpoint')

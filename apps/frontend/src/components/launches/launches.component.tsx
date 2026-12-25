@@ -1,5 +1,6 @@
 'use client';
 
+import { ReconnectTimer } from '@gitroom/frontend/components/launches/reconnect.timer';
 import {
   AddProviderButton,
   CustomVariables,
@@ -329,6 +330,7 @@ export const MenuComponent: FC<
       changeProfilePicture: boolean;
       changeNickName: boolean;
       refreshNeeded?: boolean;
+      reconnectAt?: string;
     };
   }
 > = (props) => {
@@ -440,6 +442,9 @@ export const MenuComponent: FC<
         )}
       >
         {integration.name}
+      </div>
+      <div className="group-[.sidebar]:hidden">
+        <ReconnectTimer reconnectAt={integration.reconnectAt} />
       </div>
       <Menu
         canChangeProfilePicture={integration.changeProfilePicture}

@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import 'reflect-metadata';
 
 import { Injectable } from '@nestjs/common';
@@ -169,6 +170,20 @@ export class IntegrationManager {
   // POST /integrations/function runs a provider method by name with the
   // channel's token as its first argument, so only @Tool methods and the ones
   // marked @DashboardFunction may be run that way.
+  // when the user has to log in again, for platforms that end a login by date
+  getReconnectAt(integration: {
+    providerIdentifier: string;
+    connectedAt: Date | null;
+  }) {
+    const days = this.getSocialIntegration(
+      integration.providerIdentifier
+    )?.reconnectAfterDays;
+
+    return days && integration.connectedAt
+      ? dayjs(integration.connectedAt).add(days, 'day').toISOString()
+      : undefined;
+  }
+
   isDashboardCallable(provider: SocialProvider, methodName: string) {
     if (typeof (provider as any)[methodName] !== 'function') {
       return false;

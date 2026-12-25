@@ -1235,7 +1235,8 @@ export class PostsService {
     orgId: string,
     postId: string,
     settings: Record<string, any>,
-    creationMethod: CreationMethod
+    creationMethod: CreationMethod,
+    content?: string
   ): Promise<{ postId: string; publishDate: string }> {
     // Ordered as post -> comments, root includes integration and tags.
     const ordered = await this.getPostsRecursively(postId, true, orgId, true);
@@ -1284,14 +1285,15 @@ export class PostsService {
 
     // Keep the existing content/ids so the posts are updated in place (the
     // workflow identity is preserved) - only the settings differ.
-    const value = ordered.map((p) => {
+    const value = ordered.map((p, index) => {
       let image = [];
       try {
         image = JSON.parse(p.image || '[]');
       } catch (err) {}
       return {
         id: p.id,
-        content: p.content,
+        // the text of the main post can be replaced, its comments stay
+        content: index === 0 && content !== undefined ? content : p.content,
         delay: p.delay || 0,
         image,
       };

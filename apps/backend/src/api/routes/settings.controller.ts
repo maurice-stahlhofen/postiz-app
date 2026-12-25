@@ -1,3 +1,4 @@
+import { PreferencesDto } from '@gitroom/nestjs-libraries/dtos/settings/preferences.dto';
 import {
   Body,
   Controller,
@@ -87,5 +88,19 @@ export class SettingsController {
       org.id,
       body.shortlink
     );
+  }
+
+  @Get('/preferences')
+  async getPreferences(@GetOrgFromRequest() org: Organization) {
+    return this._organizationService.getPreferences(org.id);
+  }
+
+  @Post('/preferences')
+  @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
+  async updatePreferences(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: PreferencesDto
+  ) {
+    return this._organizationService.updatePreferences(org.id, body);
   }
 }

@@ -9,6 +9,7 @@ import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { VideoFrame } from '@gitroom/react/helpers/video.frame';
 import { MediaSettingsIcon } from '@gitroom/frontend/components/ui/icons';
+import { SongMixComponent } from '@gitroom/frontend/components/launches/helpers/song.mix.component';
 import { MediaComponentInner } from '@gitroom/frontend/components/launches/helpers/media.settings.component';
 
 // the values the editor lets the user change: the global ones, or the ones
@@ -56,6 +57,31 @@ export const MediaSettingsSection: FC = () => {
             onSelect={(value: any) => {
               const newMedia = values[index].media.map((p) =>
                 p.id === media.id ? { ...p, ...value } : p
+              );
+              if (internal) {
+                return setInternalValueMedia(current, index, newMedia);
+              }
+
+              return setGlobalValueMedia(index, newMedia);
+            }}
+          />
+        ),
+      });
+    },
+    [values, internal, current]
+  );
+
+  const openMusic = useCallback(
+    (index: number, media: any) => {
+      modals.openModal({
+        title: t('own_music', 'Own music'),
+        children: (close) => (
+          <SongMixComponent
+            media={{ id: media.id, path: mediaDirectory.set(media.path) }}
+            onClose={close}
+            onSelect={({ id, path }) => {
+              const newMedia = values[index].media.map((p) =>
+                p.id === media.id ? { ...p, id, path } : p
               );
               if (internal) {
                 return setInternalValueMedia(current, index, newMedia);
@@ -139,6 +165,35 @@ export const MediaSettingsSection: FC = () => {
                   )}
                 </div>
               ))}
+            </div>
+            <div className="flex flex-wrap gap-[6px]">
+              {value.media
+                .filter((media) => hasExtension(media.path, 'mp4'))
+                .map((media, position, videos) => (
+                  <div
+                    key={media.id}
+                    onClick={() => openMusic(index, media)}
+                    className="h-[36px] px-[12px] inline-flex items-center gap-[6px] cursor-pointer border-newTableBorder border rounded-[8px] text-[13px]"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M9 18V5l12-2v13" />
+                      <circle cx="6" cy="18" r="3" />
+                      <circle cx="18" cy="16" r="3" />
+                    </svg>
+                    {t('add_own_music', 'Add own music')}
+                    {videos.length > 1 && ` (${position + 1})`}
+                  </div>
+                ))}
             </div>
           </div>
         )
